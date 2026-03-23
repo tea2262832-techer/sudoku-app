@@ -1,0 +1,897 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Perfect Sudoku</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    gridTemplateColumns: {
+                        '9': 'repeat(9, minmax(0, 1fr))',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* カスタムスタイル（Tailwindで表現しきれない微調整） */
+        .sudoku-grid {
+            border: 3px solid #111827; /* border-gray-900 */
+        }
+        .dark .sudoku-grid {
+            border-color: #9ca3af; /* border-gray-400 */
+        }
+        .cell {
+            border-right: 1px solid #d1d5db;
+            border-bottom: 1px solid #d1d5db;
+        }
+        .dark .cell {
+            border-right-color: #4b5563;
+            border-bottom-color: #4b5563;
+        }
+        /* ブロックの区切り線を太くする */
+        .cell:nth-child(3n) { border-right: 3px solid #111827; }
+        .dark .cell:nth-child(3n) { border-right-color: #9ca3af; }
+        .cell:nth-child(9n) { border-right: none; }
+        
+        .cell.row-3, .cell.row-6 { border-bottom: 3px solid #111827; }
+        .dark .cell.row-3, .dark .cell.row-6 { border-bottom-color: #9ca3af; }
+
+        /* メモ数字のレイアウト */
+        .notes-grid {
+            position: absolute;
+            inset: 0;
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            grid-template-rows: repeat(3, 1fr);
+            width: 100%;
+            height: 100%;
+            font-size: 0.6rem;
+            line-height: 1;
+            padding: 2px;
+            color: #6b7280; /* text-gray-500 */
+        }
+        @media (min-width: 640px) {
+            .notes-grid { font-size: 0.75rem; }
+        }
+        .note-num {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+        
+        /* 選択を防ぐ */
+        .no-select {
+            user-select: none;
+            -webkit-user-select: none;
+        }
+
+        /* 印刷（PDF）用のスタイル */
+        @media print {
+            @page {
+                size: B5;
+                margin: 20mm;
+            }
+            body {
+                background: white !important;
+                color: black !important;
+            }
+            /* 不要なUIを隠す */
+            header, #startScreen, #controlsTop, #toolsRow, #keypad, #settingsRow, #clearModal, #pauseOverlay {
+                display: none !important;
+            }
+            /* 盤面を大きく中央に表示 */
+            #mainContent {
+                display: block !important;
+                width: 100% !important;
+                max-width: none !important;
+                padding: 0 !important;
+            }
+            /* 盤面のコンテナを固定サイズに */
+            .board-container {
+                width: 140mm !important;
+                height: 140mm !important;
+                margin: 0 auto !important;
+                position: relative !important;
+            }
+            .sudoku-grid {
+                border-color: black !important;
+            }
+            .cell {
+                border-color: #999 !important;
+            }
+            .cell.row-3, .cell.row-6 {
+                border-bottom-color: black !important;
+            }
+            .cell:nth-child(3n) {
+                border-right-color: black !important;
+            }
+            /* 背景色や文字色をリセットして白黒印刷に最適化 */
+            .bg-blue-300, .bg-blue-50, .bg-blue-200, .bg-red-200, .dark\:bg-blue-700, .dark\:bg-gray-700, .dark\:bg-blue-800, .dark\:bg-red-900 {
+                background-color: transparent !important;
+            }
+            .text-blue-600, .text-red-700, .dark\:text-blue-400, .dark\:text-red-300, .text-black, .dark\:text-white {
+                color: black !important;
+            }
+        }
+    </style>
+</head>
+<body class="bg-gray-50 text-gray-900 dark:bg-gray-900 dark:text-gray-100 font-sans transition-colors duration-200 no-select min-h-screen flex flex-col">
+
+    <!-- ヘッダー -->
+    <header id="mainHeader" class="w-full max-w-md mx-auto p-4 flex justify-between items-center hidden">
+        <h1 class="text-2xl font-bold tracking-wider">SUDOKU</h1>
+        <div class="flex items-center gap-4">
+            <div class="text-xl font-mono w-16 text-right" id="timerDisplay">00:00</div>
+            <button id="toggleDarkMode" class="p-2 rounded-full hover:bg-gray-200 dark:hover:bg-gray-800 transition" title="ダークモード切替">
+                <!-- Moon Icon -->
+                <svg id="icon-moon" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="block dark:hidden"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                <!-- Sun Icon -->
+                <svg id="icon-sun" xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="hidden dark:block"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            </button>
+        </div>
+    </header>
+
+    <!-- スタート画面 -->
+    <div id="startScreen" class="flex-grow flex flex-col items-center justify-center w-full max-w-md mx-auto px-4 z-20">
+        <h1 class="text-4xl font-bold tracking-wider mb-8 text-blue-600 dark:text-blue-400">SUDOKU</h1>
+        <div class="w-full bg-white dark:bg-gray-800 p-6 rounded-xl shadow-md flex flex-col items-center">
+            <label for="startDifficulty" class="block text-gray-700 dark:text-gray-300 font-bold mb-2">難易度を選択</label>
+            <select id="startDifficulty" class="w-full bg-gray-100 dark:bg-gray-700 border border-gray-300 dark:border-gray-600 rounded-lg px-4 py-3 mb-6 focus:outline-none text-lg text-center">
+                <option value="easy">初級</option>
+                <option value="normal" selected>中級</option>
+                <option value="hard">上級</option>
+            </select>
+            <button id="btnStartGame" class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold text-lg shadow hover:bg-blue-700 transition">ゲームスタート</button>
+        </div>
+    </div>
+
+    <!-- メインコンテンツ -->
+    <main id="mainContent" class="flex-grow flex flex-col md:flex-row items-center md:items-start justify-center w-full max-w-md md:max-w-4xl mx-auto px-2 pb-6 hidden gap-4 md:gap-12 mt-4">
+        
+        <!-- 左側：盤面エリア -->
+        <div class="w-full max-w-md flex flex-col">
+            <!-- コントロールバー -->
+            <div id="controlsTop" class="w-full flex justify-between items-center mb-4 text-sm">
+                <div id="currentDifficultyDisplay" class="font-bold text-gray-700 dark:text-gray-300 text-lg border-b-2 border-blue-500 pb-1">中級</div>
+                <div class="flex gap-2">
+                    <button id="btnPause" class="text-gray-600 dark:text-gray-400 hover:underline px-2 py-1">一時停止</button>
+                </div>
+            </div>
+
+            <!-- 一時停止オーバーレイ用のコンテナ -->
+            <div class="board-container relative w-full aspect-square mb-4">
+                <!-- 盤面 -->
+                <div id="board" class="sudoku-grid w-full h-full grid grid-cols-9 bg-white dark:bg-gray-800 absolute top-0 left-0">
+                    <!-- セルはJSで生成 -->
+                </div>
+                
+                <!-- 一時停止中のカバー -->
+                <div id="pauseOverlay" class="hidden absolute inset-0 bg-gray-100 dark:bg-gray-800 bg-opacity-90 flex flex-col items-center justify-center z-10 backdrop-blur-sm">
+                    <p class="text-2xl font-bold mb-6">一時停止中</p>
+                    <button id="btnResume" class="w-48 bg-blue-600 text-white px-6 py-3 rounded-full font-bold shadow hover:bg-blue-700 transition mb-4">再開する</button>
+                    <button id="btnRetire" class="w-48 bg-red-500 text-white px-6 py-3 rounded-full font-bold shadow hover:bg-red-600 transition">メニューに戻る</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- 右側：操作エリア -->
+        <div class="w-full max-w-md flex flex-col md:pt-12">
+            <!-- ツールボタン群 -->
+            <div id="toolsRow" class="w-full flex justify-between mb-4 px-2">
+                <button id="btnUndo" class="flex flex-col items-center text-gray-500 hover:text-blue-600 disabled:opacity-30 disabled:hover:text-gray-500 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+                    <span class="text-xs mt-1">戻す</span>
+                </button>
+                <button id="btnErase" class="flex flex-col items-center text-gray-500 hover:text-blue-600 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+                    <span class="text-xs mt-1">消去</span>
+                </button>
+                <button id="btnNotes" class="flex flex-col items-center text-gray-500 hover:text-blue-600 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m18 16 4-4-4-4"/><path d="m6 8-4 4 4 4"/><path d="m14.5 4-5 16"/></svg>
+                    <span class="text-xs mt-1 font-bold" id="notesBadge">メモ OFF</span>
+                </button>
+                <button id="btnHint" class="flex flex-col items-center text-gray-500 hover:text-blue-600 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.9 1.2 1.5 1.5 2.5"/><path d="M9 18h6"/><path d="M10 22h4"/></svg>
+                    <span class="text-xs mt-1">ヒント</span>
+                </button>
+            </div>
+
+            <!-- 印刷＆設定 -->
+            <div id="settingsRow" class="w-full flex justify-between items-center mb-4 px-2 text-sm">
+                <label class="flex items-center gap-2 cursor-pointer">
+                    <input type="checkbox" id="checkAutoError" class="rounded text-blue-600 focus:ring-blue-500" checked>
+                    <span class="text-gray-600 dark:text-gray-400">ミスをハイライト</span>
+                </label>
+                <button id="btnPrint" class="text-gray-600 dark:text-gray-400 hover:text-blue-600 flex items-center gap-1 transition">
+                    <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="6 9 6 2 18 2 18 9"></polyline><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"></path><rect x="6" y="14" width="12" height="8"></rect></svg>
+                    印刷 / PDF
+                </button>
+            </div>
+
+            <!-- キーパッド -->
+            <div class="w-full grid grid-cols-5 gap-2 sm:gap-3" id="keypad">
+            </div>
+        </div>
+    </main>
+
+    <!-- クリア時モーダル -->
+    <div id="clearModal" class="hidden fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50">
+        <div class="bg-white dark:bg-gray-800 p-8 rounded-xl shadow-2xl text-center max-w-sm w-[90%] transform scale-95 transition-transform duration-300">
+            <h2 class="text-3xl font-bold text-blue-600 dark:text-blue-400 mb-2">CLEAR!</h2>
+            <p class="text-gray-600 dark:text-gray-300 mb-4">おめでとうございます！</p>
+            <p class="text-xl font-mono mb-6" id="clearTime">Time: 00:00</p>
+            <button id="btnModalNewGame" class="w-full bg-blue-600 text-white py-3 rounded-lg font-bold hover:bg-blue-700 transition">新しい問題に挑戦</button>
+        </div>
+    </div>
+
+<script>
+/**
+ * Sudoku Game Logic & UI Controller
+ */
+
+// --- ユーティリティ ---
+const $ = id => document.getElementById(id);
+
+// --- 状態管理 ---
+const State = {
+    solution: [],     // 81要素 (正解)
+    board: [],        // 81要素 { value: num, isGiven: bool, notes: [1-9] }
+    selectedIdx: null,
+    isNotesMode: false,
+    timer: 0,
+    timerInterval: null,
+    isPaused: false,
+    history: [],      // Undo用
+    historyIdx: -1,   // Redo用
+    difficulty: 'normal',
+    settings: {
+        autoCheckError: true,
+        darkMode: false
+    }
+};
+
+// --- ナンプレ生成アルゴリズム (ソルバー搭載) ---
+
+// 完全な盤面を生成する再帰関数
+function fillGrid(grid) {
+    let emptyIdx = grid.indexOf(0);
+    if (emptyIdx === -1) return true;
+
+    const r = Math.floor(emptyIdx / 9);
+    const c = emptyIdx % 9;
+    const b = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+
+    const used = new Array(10).fill(false);
+    for (let j = 0; j < 81; j++) {
+        if (grid[j] !== 0) {
+            const jr = Math.floor(j / 9);
+            const jc = j % 9;
+            const jb = Math.floor(jr / 3) * 3 + Math.floor(jc / 3);
+            if (r === jr || c === jc || b === jb) {
+                used[grid[j]] = true;
+            }
+        }
+    }
+
+    let possible = [];
+    for(let i=1; i<=9; i++) if(!used[i]) possible.push(i);
+    
+    // ランダムに試す
+    for (let i = possible.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [possible[i], possible[j]] = [possible[j], possible[i]];
+    }
+
+    for (let num of possible) {
+        grid[emptyIdx] = num;
+        if (fillGrid(grid)) return true;
+        grid[emptyIdx] = 0; // バックトラック
+    }
+    return false;
+}
+
+// 解の数を数えるソルバー関数 (1つ見つけたらOK、2つ以上なら打ち切り)
+function countSolutions(boardArray, count) {
+    let emptyIdx = boardArray.indexOf(0);
+    if (emptyIdx === -1) return count + 1;
+
+    const r = Math.floor(emptyIdx / 9);
+    const c = emptyIdx % 9;
+    const b = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+
+    const used = new Array(10).fill(false);
+    for (let j = 0; j < 81; j++) {
+        if (boardArray[j] !== 0) {
+            const jr = Math.floor(j / 9);
+            const jc = j % 9;
+            const jb = Math.floor(jr / 3) * 3 + Math.floor(jc / 3);
+            if (r === jr || c === jc || b === jb) {
+                used[boardArray[j]] = true;
+            }
+        }
+    }
+
+    for (let num = 1; num <= 9; num++) {
+        if (!used[num]) {
+            boardArray[emptyIdx] = num;
+            count = countSolutions(boardArray, count);
+            boardArray[emptyIdx] = 0; // バックトラック
+            if (count > 1) return count; // 複数解見つかったら打ち切り
+        }
+    }
+    return count;
+}
+
+function generateSudoku(difficultyStr) {
+    // 1. 完全な盤面を生成
+    let grid = new Array(81).fill(0);
+    fillGrid(grid);
+    State.solution = [...grid];
+
+    // 2. 難易度に応じて穴を空ける (ソルバーで唯一解か確認しながら)
+    let targetEmpty = 30; // easy
+    if (difficultyStr === 'normal') targetEmpty = 45;
+    if (difficultyStr === 'hard') targetEmpty = 55;
+
+    let puzzle = [...grid];
+    let emptyCount = 0;
+
+    let indices = Array.from({length: 81}, (_, i) => i);
+    // マスをランダムな順番で試す
+    for (let i = indices.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [indices[i], indices[j]] = [indices[j], indices[i]];
+    }
+
+    for (let i = 0; i < 81; i++) {
+        if (emptyCount >= targetEmpty) break;
+        
+        let idx = indices[i];
+        let backup = puzzle[idx];
+        puzzle[idx] = 0;
+
+        // 解が1つかチェック
+        let boardCopy = [...puzzle];
+        let solutions = countSolutions(boardCopy, 0);
+
+        if (solutions === 1) {
+            emptyCount++;
+        } else {
+            // 複数解になってしまう場合は元に戻す
+            puzzle[idx] = backup;
+        }
+    }
+
+    // Boardオブジェクトの初期化
+    State.board = puzzle.map((val, idx) => ({
+        value: val,
+        isGiven: val !== 0,
+        notes: []
+    }));
+}
+
+
+// --- 盤面の描画 ---
+const boardEl = $('board');
+const keypadEl = $('keypad');
+
+function initDOM() {
+    // 盤面生成
+    boardEl.innerHTML = '';
+    for (let i = 0; i < 81; i++) {
+        const cell = document.createElement('div');
+        cell.className = `cell relative flex items-center justify-center text-2xl cursor-pointer transition-colors duration-100 overflow-hidden`;
+        // 行クラスを付与 (下太線用)
+        if (i >= 18 && i <= 26) cell.classList.add('row-3');
+        if (i >= 45 && i <= 53) cell.classList.add('row-6');
+
+        cell.dataset.index = i;
+        cell.addEventListener('click', () => selectCell(i));
+        boardEl.appendChild(cell);
+    }
+
+    // キーパッド生成
+    keypadEl.innerHTML = '';
+    const keys = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    keys.forEach(num => {
+        const btn = document.createElement('button');
+        btn.className = 'keypad-btn bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-lg py-3 sm:py-4 text-2xl font-semibold shadow-sm hover:bg-gray-100 dark:hover:bg-gray-700 active:scale-95 transition flex items-center justify-center';
+        btn.textContent = num;
+        btn.dataset.num = num;
+        btn.addEventListener('click', () => handleInput(num));
+        keypadEl.appendChild(btn);
+    });
+}
+
+function updateBoardUI() {
+    const cells = boardEl.children;
+    let selectedValue = State.selectedIdx !== null ? State.board[State.selectedIdx].value : null;
+
+    // 現在の盤面の数字の個数をカウント（完了数字非表示用）
+    const counts = {1:0, 2:0, 3:0, 4:0, 5:0, 6:0, 7:0, 8:0, 9:0};
+    
+    // エラーチェック（同じ行・列・ブロックの重複）
+    const errors = new Set();
+    if (State.settings.autoCheckError) {
+        for (let i = 0; i < 81; i++) {
+            const val = State.board[i].value;
+            if (val === 0) continue;
+            
+            // 行、列、ブロックをチェック
+            const r = Math.floor(i / 9);
+            const c = i % 9;
+            const b = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+            
+            for (let j = i + 1; j < 81; j++) {
+                if (State.board[j].value === val) {
+                    const r2 = Math.floor(j / 9);
+                    const c2 = j % 9;
+                    const b2 = Math.floor(r2 / 3) * 3 + Math.floor(c2 / 3);
+                    if (r === r2 || c === c2 || b === b2) {
+                        errors.add(i);
+                        errors.add(j);
+                    }
+                }
+            }
+        }
+    }
+
+    for (let i = 0; i < 81; i++) {
+        const cell = cells[i];
+        const data = State.board[i];
+        cell.className = cell.className.replace(/bg-\S+/g, '').replace(/text-\S+/g, ''); // 色クラスリセット
+        
+        let bgColor = '';
+        let textColor = '';
+        let content = '';
+
+        if (data.value !== 0) {
+            // 数字表示
+            content = data.value;
+            counts[data.value]++;
+            
+            if (data.isGiven) {
+                textColor = 'text-black dark:text-white font-bold';
+            } else {
+                // 不正解の場合は赤くする (オプション)
+                textColor = 'text-blue-600 dark:text-blue-400 font-medium';
+            }
+
+            if (errors.has(i)) {
+                bgColor = 'bg-red-200 dark:bg-red-900';
+                textColor = 'text-red-700 dark:text-red-300 font-bold';
+            }
+
+        } else if (data.notes.length > 0) {
+            // メモ表示
+            content = '<div class="notes-grid">';
+            for(let n=1; n<=9; n++) {
+                content += `<div class="note-num">${data.notes.includes(n) ? n : ''}</div>`;
+            }
+            content += '</div>';
+        }
+
+        // ハイライトと選択のロジック
+        if (State.selectedIdx === i) {
+            bgColor = 'bg-blue-300 dark:bg-blue-700'; // 選択セル
+        } else if (State.selectedIdx !== null) {
+            const selR = Math.floor(State.selectedIdx / 9);
+            const selC = State.selectedIdx % 9;
+            const r = Math.floor(i / 9);
+            const c = i % 9;
+            const b1 = Math.floor(selR / 3) * 3 + Math.floor(selC / 3);
+            const b2 = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+
+            if (selR === r || selC === c || b1 === b2) {
+                // 同じ行・列・ブロック
+                bgColor = bgColor || 'bg-blue-50 dark:bg-gray-700';
+            }
+            if (selectedValue !== 0 && data.value === selectedValue && !errors.has(i)) {
+                // 同じ数字をハイライト
+                bgColor = 'bg-blue-200 dark:bg-blue-800';
+            }
+        }
+
+        if (bgColor) cell.classList.add(...bgColor.split(' '));
+        if (textColor) cell.classList.add(...textColor.split(' '));
+        cell.innerHTML = content;
+    }
+
+    // キーパッドのグレーアウト処理
+    document.querySelectorAll('.keypad-btn').forEach(btn => {
+        const num = parseInt(btn.dataset.num);
+        if (counts[num] >= 9) {
+            btn.classList.add('opacity-30', 'pointer-events-none');
+        } else {
+            btn.classList.remove('opacity-30', 'pointer-events-none');
+        }
+    });
+
+    // Undoボタン状態
+    $('btnUndo').disabled = State.historyIdx <= 0;
+
+    checkClear();
+}
+
+
+// --- インタラクション ---
+function selectCell(index) {
+    if (State.isPaused) return;
+    State.selectedIdx = index;
+    updateBoardUI();
+}
+
+function handleInput(num) {
+    if (State.selectedIdx === null || State.isPaused) return;
+    const cell = State.board[State.selectedIdx];
+    if (cell.isGiven) return;
+
+    saveHistory();
+
+    if (State.isNotesMode) {
+        // メモモード
+        if (cell.value === 0) {
+            const noteIdx = cell.notes.indexOf(num);
+            if (noteIdx > -1) {
+                cell.notes.splice(noteIdx, 1);
+            } else {
+                cell.notes.push(num);
+                cell.notes.sort();
+            }
+        }
+    } else {
+        // 通常入力
+        if (cell.value === num) {
+            cell.value = 0; // 同じ数字を入れたら消す
+        } else {
+            cell.value = num;
+            // 入力した数字に関するメモを、同じ行・列・ブロックから消す（便利機能）
+            removeNotesRelatedTo(State.selectedIdx, num);
+        }
+    }
+    updateBoardUI();
+    saveState();
+}
+
+function removeNotesRelatedTo(index, num) {
+    const r = Math.floor(index / 9);
+    const c = index % 9;
+    const b = Math.floor(r / 3) * 3 + Math.floor(c / 3);
+
+    for (let i = 0; i < 81; i++) {
+        if (i === index) continue;
+        const ir = Math.floor(i / 9);
+        const ic = i % 9;
+        const ib = Math.floor(ir / 3) * 3 + Math.floor(ic / 3);
+        if (r === ir || c === ic || b === ib) {
+            const nIdx = State.board[i].notes.indexOf(num);
+            if (nIdx > -1) State.board[i].notes.splice(nIdx, 1);
+        }
+    }
+}
+
+function eraseCell() {
+    if (State.selectedIdx === null || State.isPaused) return;
+    const cell = State.board[State.selectedIdx];
+    if (cell.isGiven) return;
+
+    saveHistory();
+    cell.value = 0;
+    cell.notes = [];
+    updateBoardUI();
+    saveState();
+}
+
+function toggleNotesMode() {
+    State.isNotesMode = !State.isNotesMode;
+    const btn = $('btnNotes');
+    const badge = $('notesBadge');
+    if (State.isNotesMode) {
+        btn.classList.add('text-blue-600', 'dark:text-blue-400');
+        btn.classList.remove('text-gray-500');
+        badge.textContent = 'メモ ON';
+        badge.classList.add('bg-blue-100', 'dark:bg-blue-900', 'px-1', 'rounded');
+    } else {
+        btn.classList.remove('text-blue-600', 'dark:text-blue-400');
+        btn.classList.add('text-gray-500');
+        badge.textContent = 'メモ OFF';
+        badge.classList.remove('bg-blue-100', 'dark:bg-blue-900', 'px-1', 'rounded');
+    }
+}
+
+function giveHint() {
+    if (State.isPaused) return;
+    // 空いているマスを探す
+    const emptyCells = [];
+    for (let i = 0; i < 81; i++) {
+        if (State.board[i].value === 0) emptyCells.push(i);
+    }
+    if (emptyCells.length === 0) return;
+
+    saveHistory();
+    // ランダムに1つ選んで正解を入れる
+    const randomIdx = emptyCells[Math.floor(Math.random() * emptyCells.length)];
+    State.board[randomIdx].value = State.solution[randomIdx];
+    removeNotesRelatedTo(randomIdx, State.solution[randomIdx]);
+    State.selectedIdx = randomIdx; // ヒントが出た場所を選択状態にする
+    
+    // ペナルティ（+60秒）
+    State.timer += 60;
+    
+    updateBoardUI();
+    saveState();
+}
+
+// --- 履歴管理 (Undo) ---
+function saveHistory() {
+    // 現在の状態をディープコピーして保存
+    const snapshot = JSON.parse(JSON.stringify(State.board));
+    // 履歴インデックスが最新でない場合、未来の履歴を消去
+    if (State.historyIdx < State.history.length - 1) {
+        State.history = State.history.slice(0, State.historyIdx + 1);
+    }
+    State.history.push(snapshot);
+    State.historyIdx++;
+}
+
+function undo() {
+    if (State.historyIdx < 0 || State.isPaused) return;
+    
+    // 現在の状態を保存していない場合は保存 (Redo用... 今回はRedoなしのシンプルUndo)
+    // プロトタイプなのでシンプルにUndoのみ実装
+    if (State.historyIdx === State.history.length - 1) {
+        const current = JSON.parse(JSON.stringify(State.board));
+        State.history.push(current);
+    }
+
+    State.board = JSON.parse(JSON.stringify(State.history[State.historyIdx]));
+    State.historyIdx--;
+    updateBoardUI();
+    saveState();
+}
+
+
+// --- ゲーム進行・クリア判定 ---
+function checkClear() {
+    // すべて埋まっているかチェック
+    for (let i = 0; i < 81; i++) {
+        if (State.board[i].value === 0) return false;
+    }
+
+    // エラーがないかチェック (solutionと比較するのが確実)
+    let isCorrect = true;
+    for (let i = 0; i < 81; i++) {
+        if (State.board[i].value !== State.solution[i]) {
+            isCorrect = false;
+            break;
+        }
+    }
+
+    if (isCorrect) {
+        pauseTimer();
+        setTimeout(() => {
+            $('clearTime').textContent = `Time: ${formatTime(State.timer)}`;
+            $('clearModal').classList.remove('hidden');
+            // クリアしたらセーブデータを消す
+            localStorage.removeItem('perfect_sudoku_save');
+        }, 300);
+    }
+}
+
+function showStartScreen() {
+    pauseTimer();
+    $('startScreen').classList.remove('hidden');
+    $('mainContent').classList.add('hidden');
+    $('mainHeader').classList.add('hidden');
+}
+
+function startNewGame(fromStartScreen = false) {
+    if (fromStartScreen) {
+        State.difficulty = $('startDifficulty').value;
+    }
+    
+    // 難易度の表示を更新
+    const diffNames = { easy: '初級', normal: '中級', hard: '上級' };
+    $('currentDifficultyDisplay').textContent = diffNames[State.difficulty] || '中級';
+
+    generateSudoku(State.difficulty);
+    State.selectedIdx = null;
+    State.history = [];
+    State.historyIdx = -1;
+    State.timer = 0;
+    State.isPaused = false;
+    $('pauseOverlay').classList.add('hidden');
+    $('clearModal').classList.add('hidden');
+    
+    // 画面切り替え
+    $('startScreen').classList.add('hidden');
+    $('mainContent').classList.remove('hidden');
+    $('mainHeader').classList.remove('hidden');
+    
+    updateBoardUI();
+    startTimer();
+    saveState();
+}
+
+// --- タイマー ---
+function formatTime(seconds) {
+    const m = Math.floor(seconds / 60).toString().padStart(2, '0');
+    const s = (seconds % 60).toString().padStart(2, '0');
+    return `${m}:${s}`;
+}
+
+function updateTimerDisplay() {
+    $('timerDisplay').textContent = formatTime(State.timer);
+}
+
+function startTimer() {
+    clearInterval(State.timerInterval);
+    updateTimerDisplay();
+    State.timerInterval = setInterval(() => {
+        if (!State.isPaused) {
+            State.timer++;
+            updateTimerDisplay();
+            // 10秒に1回セーブ（毎秒だと重い可能性があるため）
+            if (State.timer % 10 === 0) saveState();
+        }
+    }, 1000);
+}
+
+function pauseTimer() {
+    clearInterval(State.timerInterval);
+}
+
+function togglePause() {
+    State.isPaused = !State.isPaused;
+    if (State.isPaused) {
+        pauseTimer();
+        $('pauseOverlay').classList.remove('hidden');
+        $('btnPause').textContent = '再開';
+    } else {
+        startTimer();
+        $('pauseOverlay').classList.add('hidden');
+        $('btnPause').textContent = '一時停止';
+    }
+}
+
+
+// --- データ永続化 (オートセーブ) ---
+function saveState() {
+    const saveData = {
+        board: State.board,
+        solution: State.solution,
+        timer: State.timer,
+        difficulty: State.difficulty,
+        settings: State.settings
+    };
+    localStorage.setItem('perfect_sudoku_save', JSON.stringify(saveData));
+}
+
+function loadState() {
+    const saved = localStorage.getItem('perfect_sudoku_save');
+    if (saved) {
+        try {
+            const data = JSON.parse(saved);
+            State.board = data.board;
+            State.solution = data.solution;
+            State.timer = data.timer || 0;
+            State.difficulty = data.difficulty || 'normal';
+            if (data.settings) {
+                State.settings = {...State.settings, ...data.settings};
+            }
+            
+            const diffNames = { easy: '初級', normal: '中級', hard: '上級' };
+            $('currentDifficultyDisplay').textContent = diffNames[State.difficulty] || '中級';
+            $('checkAutoError').checked = State.settings.autoCheckError;
+            applyDarkMode();
+            return true;
+        } catch(e) {
+            console.error('Failed to load save data', e);
+        }
+    }
+    return false;
+}
+
+// --- ダークモード ---
+function applyDarkMode() {
+    if (State.settings.darkMode) {
+        document.documentElement.classList.add('dark');
+    } else {
+        document.documentElement.classList.remove('dark');
+    }
+}
+
+function toggleDarkMode() {
+    State.settings.darkMode = !State.settings.darkMode;
+    applyDarkMode();
+    saveState();
+}
+
+
+// --- 初期化 & イベントリスナー設定 ---
+function init() {
+    initDOM();
+
+    // イベントリスナー
+    $('btnPause').addEventListener('click', togglePause);
+    $('btnResume').addEventListener('click', togglePause);
+    $('btnRetire').addEventListener('click', () => {
+        if(confirm('現在のプレイデータを破棄してメニューに戻りますか？')) {
+            localStorage.removeItem('perfect_sudoku_save');
+            showStartScreen();
+        }
+    });
+    $('btnUndo').addEventListener('click', undo);
+    $('btnErase').addEventListener('click', eraseCell);
+    $('btnNotes').addEventListener('click', toggleNotesMode);
+    $('btnHint').addEventListener('click', giveHint);
+    $('btnPrint').addEventListener('click', () => window.print());
+    
+    $('checkAutoError').addEventListener('change', (e) => {
+        State.settings.autoCheckError = e.target.checked;
+        updateBoardUI();
+        saveState();
+    });
+
+    $('toggleDarkMode').addEventListener('click', toggleDarkMode);
+    $('btnModalNewGame').addEventListener('click', () => {
+        $('clearModal').classList.add('hidden');
+        showStartScreen();
+    });
+    $('btnStartGame').addEventListener('click', () => startNewGame(true));
+
+    // キーボード入力サポート
+    document.addEventListener('keydown', (e) => {
+        if (State.isPaused || $('clearModal').classList.contains('hidden') === false) return;
+        
+        // 数字キー (1-9)
+        if (e.key >= '1' && e.key <= '9') {
+            handleInput(parseInt(e.key));
+        }
+        // 消去
+        if (e.key === 'Backspace' || e.key === 'Delete') {
+            eraseCell();
+        }
+        // メモ切替
+        if (e.key === 'n' || e.key === 'N') {
+            toggleNotesMode();
+        }
+        // 矢印キーで移動
+        if (State.selectedIdx !== null) {
+            let r = Math.floor(State.selectedIdx / 9);
+            let c = State.selectedIdx % 9;
+            let moved = false;
+            if (e.key === 'ArrowUp' && r > 0) { r--; moved = true; }
+            if (e.key === 'ArrowDown' && r < 8) { r++; moved = true; }
+            if (e.key === 'ArrowLeft' && c > 0) { c--; moved = true; }
+            if (e.key === 'ArrowRight' && c < 8) { c++; moved = true; }
+            if (moved) {
+                e.preventDefault();
+                selectCell(r * 9 + c);
+            }
+        }
+    });
+
+    // 起動処理
+    if (!loadState()) {
+        showStartScreen();
+    } else {
+        $('startScreen').classList.add('hidden');
+        $('mainContent').classList.remove('hidden');
+        $('mainHeader').classList.remove('hidden');
+        updateBoardUI();
+        startTimer();
+    }
+}
+
+// ページ読み込み完了で起動
+window.addEventListener('DOMContentLoaded', init);
+
+</script>
+</body>
+</html>
